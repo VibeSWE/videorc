@@ -1,0 +1,59 @@
+# syntax=docker/dockerfile:1.7
+# Multi-stage Dockerfile for upstream `videorc-backend` (minimal headless patch)
+# Build from the repository root:
+#   docker build -f headless/deploy/Dockerfile.backend -t videorc-backend-headless:latest .
+
+FROM ubuntu:24.04 AS builder
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    build-essential \
+    clang \
+    mold \
+    pkg-config \
+    libpipewire-0.3-dev \
+    libclang-dev \
+    cmake \
+    git \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+ENV PATH="/root/.cargo/bin:${PATH}"
+
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY apps/videorc ./apps/videorc
+COPY patches ./patches
+COPY protocol-fixtures ./protocol-fixtures
+
+RUN cargo build --release -p videorc-backend --bin videorc-backend --bin videorc-mcp
+
+FROM ubuntu:24.04 AS runtime
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    ffmpeg \
+    libpipewire-0.3-0t64 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN useradd -m -u 10001 videorc \
+    && mkdir -p /data/videorc \
+    && chown -R videorc:videorc /data/videorc
+
+COPY --from=builder /src/target/release/videorc-backend /usr/local/bin/videorc-backend
+COPY --from=builder /src/target/release/videorc-mcp /usr/local/bin/videorc-mcp
+
+USER videorc
+WORKDIR /data/videorc
+
+ENV VIDEORC_HEADLESS=1 \
+    VIDEORC_PORT=4780 \
+    VIDEORC_DATABASE_PATH=/data/videorc/videorc.sqlite3 \
+    VIDEORC_SECRETS_PATH=/data/videorc/secrets.json \
+    VIDEORC_BACKEND_RENDEZVOUS_PATH=/data/videorc/rendezvous.json
+
+ENTRYPOINT ["/usr/local/bin/videorc-backend"]

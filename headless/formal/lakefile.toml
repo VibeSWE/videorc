@@ -1,0 +1,6 @@
+name = "headless_spec"
+version = "0.1.0"
+defaultTargets = ["HeadlessSpec"]
+
+[[lean_lib]]
+name = "HeadlessSpec"

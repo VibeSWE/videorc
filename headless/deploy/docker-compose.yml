@@ -1,0 +1,38 @@
+services:
+  videorc-backend:
+    build:
+      context: ../..
+      dockerfile: headless/deploy/Dockerfile.backend
+    image: localhost:5000/videorc-backend:0.1.0
+    ports:
+      - "8080:8080"
+    environment:
+      VIDEORC_HEADLESS: "1"
+      VIDEORC_PORT: "4780"
+      VIDEORC_DATABASE_PATH: /data/videorc/videorc.sqlite3
+      VIDEORC_SECRETS_PATH: /data/videorc/secrets.json
+      VIDEORC_BACKEND_RENDEZVOUS_PATH: /data/videorc/rendezvous.json
+    volumes:
+      - videorc-data:/data/videorc
+
+  web-gateway:
+    build:
+      context: ../..
+      dockerfile: headless/deploy/Dockerfile.gateway
+    image: localhost:5000/videorc-gateway:0.1.0
+    network_mode: "service:videorc-backend"
+    depends_on:
+      - videorc-backend
+    environment:
+      GATEWAY_HOST: "0.0.0.0"
+      GATEWAY_PORT: "8080"
+      GATEWAY_WEB_TOKEN: "${GATEWAY_WEB_TOKEN:-dev-web-token}"
+      GATEWAY_AGENT_TOKEN: "${GATEWAY_AGENT_TOKEN:-dev-agent-token}"
+      VIDEORC_DATA_DIR: /data/videorc
+      VIDEORC_BACKEND_RENDEZVOUS_PATH: /data/videorc/rendezvous.json
+      VIDEORC_UPSTREAM_MCP_PORT: "7440"
+    volumes:
+      - videorc-data:/data/videorc
+
+volumes:
+  videorc-data:

@@ -174,6 +174,7 @@ mod supervisor_watch;
 mod buddy_pet_build;
 mod buddy_pet_create;
 mod h264_profile;
+mod headless_config;
 mod host_pressure;
 mod incident_tone;
 mod kick;
@@ -617,7 +618,9 @@ fn block_on_backend(runtime: &tokio::runtime::Runtime) -> Result<()> {
 #[cfg(not(target_os = "macos"))]
 fn block_on_backend(runtime: &tokio::runtime::Runtime) -> Result<()> {
     let (changes, receiver) = device_watch::channel();
-    device_watch::install(changes);
+    if headless_config::from_env().install_device_watch {
+        device_watch::install(changes);
+    }
     runtime.block_on(run_backend(receiver))
 }
 
@@ -692,12 +695,17 @@ async fn run_backend(device_changes: tokio::sync::watch::Receiver<u64>) -> Resul
     ffmpeg_input_queue::probe_in_background(default_ffmpeg_path());
     boot.mark("process setup");
 
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let bind_cfg = headless_config::from_env();
+    let listener = TcpListener::bind(bind_cfg.socket_addr()).await?;
     let port = listener.local_addr()?.port();
     // OAuth callbacks need a DETERMINISTIC loopback URI: providers like X match
     // redirect URIs exactly (port included), which the random main port can
-    // never satisfy. Bind a dedicated well-known port for them.
-    let oauth_listener = bind_oauth_callback_listener().await;
+    // never satisfy. Bind a dedicated well-known port for them (skipped in headless mode).
+    let oauth_listener = if bind_cfg.headless {
+        None
+    } else {
+        bind_oauth_callback_listener().await
+    };
     let oauth_callback_port = oauth_listener
         .as_ref()
         .and_then(|listener| listener.local_addr().ok())

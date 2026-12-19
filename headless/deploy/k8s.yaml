@@ -1,0 +1,170 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: videorc
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: videorc-data
+  namespace: videorc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: videorc-headless
+  namespace: videorc
+  labels:
+    app.kubernetes.io/name: videorc-headless
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: videorc-headless
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: videorc-headless
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 10001
+        runAsGroup: 10001
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        # Container 1: Upstream videorc-backend (bound strictly to 127.0.0.1)
+        - name: videorc-backend
+          image: localhost:5000/videorc-backend:0.1.0
+          imagePullPolicy: Always
+          env:
+            - name: VIDEORC_HEADLESS
+              value: "1"
+            - name: VIDEORC_PORT
+              value: "4780"
+            - name: VIDEORC_DATABASE_PATH
+              value: /data/videorc/videorc.sqlite3
+            - name: VIDEORC_SECRETS_PATH
+              value: /data/videorc/secrets.json
+            - name: VIDEORC_BACKEND_RENDEZVOUS_PATH
+              value: /data/videorc/rendezvous.json
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: data
+              mountPath: /data/videorc
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "4"
+              memory: "4Gi"
+
+        # Container 2: Thin Web UI + Agentic Edit MCP + Upstream Proxy
+        - name: web-gateway
+          image: localhost:5000/videorc-gateway:0.1.0
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          envFrom:
+            - secretRef:
+                name: videorc-gateway-secrets
+          env:
+            - name: GATEWAY_HOST
+              value: "0.0.0.0"
+            - name: GATEWAY_PORT
+              value: "8080"
+            - name: VIDEORC_DATA_DIR
+              value: /data/videorc
+            - name: VIDEORC_BACKEND_RENDEZVOUS_PATH
+              value: /data/videorc/rendezvous.json
+            - name: VIDEORC_UPSTREAM_MCP_PORT
+              value: "7440"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /data/videorc
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "4"
+              memory: "4Gi"
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: videorc-data
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: videorc-headless
+  namespace: videorc
+  labels:
+    app.kubernetes.io/name: videorc-headless
+spec:
+  selector:
+    app.kubernetes.io/name: videorc-headless
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: videorc
+  namespace: videorc
+  labels:
+    app.kubernetes.io/name: videorc-headless
+    tailscale.com/proxy-class: pod-network-mtu
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: videorc-headless
+      port:
+        number: 80
+  tls:
+    - hosts:
+        - videorc

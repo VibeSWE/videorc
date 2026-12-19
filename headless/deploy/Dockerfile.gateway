@@ -1,0 +1,47 @@
+# syntax=docker/dockerfile:1.7
+# Multi-stage Dockerfile for `web-gateway` + thin Web UI + FFmpeg editing engine
+# Build from the repository root:
+#   docker build -f headless/deploy/Dockerfile.gateway -t videorc-web-gateway:latest .
+
+FROM node:22-bookworm-slim AS build
+
+RUN corepack enable
+
+WORKDIR /app/gateway
+COPY headless/gateway/package.json headless/gateway/tsconfig.json headless/gateway/tsconfig.test.json ./
+COPY headless/gateway/src ./src
+RUN pnpm install --ignore-workspace && pnpm build
+
+WORKDIR /app/web-ui
+COPY headless/web-ui/package.json headless/web-ui/pnpm-workspace.yaml headless/web-ui/tsconfig.json headless/web-ui/vite.config.ts headless/web-ui/index.html ./
+COPY headless/web-ui/src ./src
+RUN pnpm install && pnpm build
+
+FROM node:22-bookworm-slim AS runtime
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN useradd -m -u 10001 videorc \
+    && mkdir -p /data/videorc \
+    && chown -R videorc:videorc /data/videorc
+
+WORKDIR /app
+COPY --from=build /app/gateway/dist ./gateway/dist
+COPY --from=build /app/gateway/package.json ./gateway/package.json
+COPY --from=build /app/web-ui/dist ./web-ui/dist
+
+USER videorc
+
+ENV GATEWAY_HOST=0.0.0.0 \
+    GATEWAY_PORT=8080 \
+    VIDEORC_DATA_DIR=/data/videorc \
+    WEB_UI_DIST_DIR=/app/web-ui/dist \
+    VIDEORC_BACKEND_RENDEZVOUS_PATH=/data/videorc/rendezvous.json \
+    VIDEORC_UPSTREAM_MCP_PORT=7440
+
+EXPOSE 8080
+
+ENTRYPOINT ["node", "/app/gateway/dist/src/server.js"]
