@@ -9,15 +9,39 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
+    gnupg \
     build-essential \
     clang \
     mold \
     pkg-config \
     libpipewire-0.3-dev \
+    libspa-0.2-dev \
+    libglib2.0-dev \
+    libssl-dev \
     libclang-dev \
     cmake \
     git \
     && rm -rf /var/lib/apt/lists/*
+
+# webrtc-sys (LiveKit libwebrtc) requires clang >= 21.1 on Linux; ubuntu:24.04 ships clang 18.
+RUN set -eux; \
+    expected_fpr="6084F3CF814B57C1CF12EFD515CF4D18AF4F7421"; \
+    gnupg_home="$(mktemp -d)"; \
+    chmod 700 "$gnupg_home"; \
+    curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o "$gnupg_home/apt.llvm.org.asc"; \
+    GNUPGHOME="$gnupg_home" gpg --batch --import "$gnupg_home/apt.llvm.org.asc"; \
+    actual_fpr="$(GNUPGHOME="$gnupg_home" gpg --batch --with-colons --fingerprint "$expected_fpr" | awk -F: '$1 == "fpr" { print $10; exit }')"; \
+    test "$actual_fpr" = "$expected_fpr"; \
+    GNUPGHOME="$gnupg_home" gpg --batch --export "$expected_fpr" > "$gnupg_home/apt.llvm.org.gpg"; \
+    install -D -m 0644 "$gnupg_home/apt.llvm.org.gpg" /etc/apt/keyrings/apt.llvm.org.gpg; \
+    rm -rf "$gnupg_home"; \
+    echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" \
+      > /etc/apt/sources.list.d/llvm-toolchain-noble-21.list; \
+    apt-get update && apt-get install -y --no-install-recommends clang-21; \
+    rm -rf /var/lib/apt/lists/*
+
+ENV CC=clang-21 \
+    CXX=clang++-21
 
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
 ENV PATH="/root/.cargo/bin:${PATH}"
@@ -26,10 +50,19 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY apps/videorc ./apps/videorc
+COPY apps/desktop/camera-extension ./apps/desktop/camera-extension
+COPY apps/desktop/src/main/window-palette.ts ./apps/desktop/src/main/window-palette.ts
+COPY apps/desktop/src/renderer/src/assets ./apps/desktop/src/renderer/src/assets
+COPY apps/desktop/src/renderer/src/styles.css ./apps/desktop/src/renderer/src/styles.css
+COPY apps/desktop/src/shared ./apps/desktop/src/shared
+COPY assets ./assets
 COPY patches ./patches
 COPY protocol-fixtures ./protocol-fixtures
+COPY scripts/fixtures ./scripts/fixtures
 
-RUN cargo build --release -p videorc-backend --bin videorc-backend --bin videorc-mcp
+RUN --mount=type=cache,target=/root/.cargo/registry \
+    --mount=type=cache,target=/root/.cargo/git \
+    cargo build --release -p videorc-backend --bin videorc-backend --bin videorc-mcp
 
 FROM ubuntu:24.04 AS runtime
 
