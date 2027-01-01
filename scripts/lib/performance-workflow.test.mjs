@@ -450,7 +450,7 @@ describe('macOS performance workflow', () => {
       'actions/checkout@11d5960a326750d5838078e36cf38b85af677262',
       'pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1',
       'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020',
-      'dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c',
+      'dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b',
       'taiki-e/install-action@37f7c5781271959fb65b6b35224e28652ff2b63d',
       'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02',
       'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'
@@ -466,7 +466,7 @@ describe('macOS performance workflow', () => {
       'actions/checkout@11d5960a326750d5838078e36cf38b85af677262',
       'pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1',
       'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020',
-      'dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c',
+      'dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b',
       'taiki-e/install-action@37f7c5781271959fb65b6b35224e28652ff2b63d',
       'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02',
       'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093',
